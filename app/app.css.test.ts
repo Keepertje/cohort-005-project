@@ -175,62 +175,47 @@ const PROSE_PRE_BG: OklchColor = { lightness: 0.269, chroma: 0, hue: 0 };
 describe("pink text theme tokens in app/app.css", () => {
   const lightTokens = extractBlock(css, ":root");
   const darkTokens = extractBlock(css, ".dark");
+  const themeCases: [string, Map<string, string>][] = [
+    ["light", lightTokens],
+    ["dark", darkTokens],
+  ];
   const utilitiesLayer = findBlockBody(css, "@layer utilities");
   const proseTokens = extractBlock(utilitiesLayer, ".prose, .prose-neutral");
 
-  it("uses pink OKLCH hues with visible chroma for all light-mode text tokens", () => {
-    for (const token of PINK_TEXT_TOKENS) {
-      const color = getToken(lightTokens, token);
-      expect(
-        color.chroma,
-        `${token} should have visible chroma`
-      ).toBeGreaterThan(0.08);
-      expect(color.hue, `${token} hue should be pink`).toBeGreaterThanOrEqual(
-        335
-      );
-      expect(color.hue, `${token} hue should be pink`).toBeLessThanOrEqual(360);
+  it.each(themeCases)(
+    "uses pink OKLCH hues with visible chroma for all %s-mode text tokens",
+    (_mode, tokens) => {
+      for (const token of PINK_TEXT_TOKENS) {
+        const color = getToken(tokens, token);
+        expect(
+          color.chroma,
+          `${token} should have visible chroma`
+        ).toBeGreaterThan(0.08);
+        expect(color.hue, `${token} hue should be pink`).toBeGreaterThanOrEqual(
+          335
+        );
+        expect(color.hue, `${token} hue should be pink`).toBeLessThanOrEqual(
+          360
+        );
+      }
     }
-  });
+  );
 
-  it("uses pink OKLCH hues with visible chroma for all dark-mode text tokens", () => {
-    for (const token of PINK_TEXT_TOKENS) {
-      const color = getToken(darkTokens, token);
-      expect(
-        color.chroma,
-        `${token} should have visible chroma`
-      ).toBeGreaterThan(0.08);
-      expect(color.hue, `${token} hue should be pink`).toBeGreaterThanOrEqual(
-        335
-      );
-      expect(color.hue, `${token} hue should be pink`).toBeLessThanOrEqual(360);
+  it.each(themeCases)(
+    "maintains WCAG AA contrast (>= 4.5:1) for %s-mode text pairs",
+    (_mode, tokens) => {
+      for (const [textToken, surfaceToken] of CONTRAST_PAIRS) {
+        const ratio = contrastRatio(
+          getToken(tokens, textToken),
+          getToken(tokens, surfaceToken)
+        );
+        expect(
+          ratio,
+          `${textToken} on ${surfaceToken} contrast (${ratio.toFixed(2)})`
+        ).toBeGreaterThanOrEqual(4.5);
+      }
     }
-  });
-
-  it("maintains WCAG AA contrast (>= 4.5:1) for light-mode text pairs", () => {
-    for (const [textToken, surfaceToken] of CONTRAST_PAIRS) {
-      const ratio = contrastRatio(
-        getToken(lightTokens, textToken),
-        getToken(lightTokens, surfaceToken)
-      );
-      expect(
-        ratio,
-        `${textToken} on ${surfaceToken} contrast (${ratio.toFixed(2)})`
-      ).toBeGreaterThanOrEqual(4.5);
-    }
-  });
-
-  it("maintains WCAG AA contrast (>= 4.5:1) for dark-mode text pairs", () => {
-    for (const [textToken, surfaceToken] of CONTRAST_PAIRS) {
-      const ratio = contrastRatio(
-        getToken(darkTokens, textToken),
-        getToken(darkTokens, surfaceToken)
-      );
-      expect(
-        ratio,
-        `${textToken} on ${surfaceToken} contrast (${ratio.toFixed(2)})`
-      ).toBeGreaterThanOrEqual(4.5);
-    }
-  });
+  );
 
   it("wires .prose and .prose-neutral tokens inside @layer utilities to pink text colors", () => {
     for (const [token, expected] of Object.entries(EXPECTED_PROSE_VAR_TOKENS)) {
