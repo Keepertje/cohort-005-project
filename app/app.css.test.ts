@@ -9,15 +9,50 @@ type OklchColor = {
 
 const css = readFileSync(new URL("./app.css", import.meta.url), "utf8");
 
-function extractBlock(source: string, selector: string): Map<string, string> {
-  const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  const match = source.match(new RegExp(`${escaped}\\s*\\{([^}]*)\\}`));
-  if (!match) {
-    throw new Error(`Missing CSS block for selector: ${selector}`);
+function stripComments(source: string): string {
+  return source.replace(/\/\*[\s\S]*?\*\//g, "");
+}
+
+function findClosingBrace(source: string, openIndex: number): number {
+  let depth = 1;
+  let i = openIndex + 1;
+  while (i < source.length && depth > 0) {
+    if (source[i] === "{") depth++;
+    else if (source[i] === "}") depth--;
+    i++;
+  }
+  return i - 1;
+}
+
+function findBlockBody(source: string, selector: string): string {
+  const clean = stripComments(source);
+  const normalizedTarget = selector.replace(/\s+/g, " ").trim();
+
+  let i = 0;
+  let headerStart = 0;
+  while (i < clean.length) {
+    if (clean[i] === "{") {
+      const header = clean.slice(headerStart, i).replace(/\s+/g, " ").trim();
+      const closeIndex = findClosingBrace(clean, i);
+      if (header === normalizedTarget) {
+        return clean.slice(i + 1, closeIndex);
+      }
+      i = closeIndex + 1;
+      headerStart = i;
+    } else if (clean[i] === ";") {
+      headerStart = i + 1;
+      i++;
+    } else {
+      i++;
+    }
   }
 
+  throw new Error(`Missing CSS block for selector: ${selector}`);
+}
+
+function parseDeclarations(body: string): Map<string, string> {
   const declarations = new Map<string, string>();
-  for (const line of match[1].split(";")) {
+  for (const line of body.split(";")) {
     const colon = line.indexOf(":");
     if (colon === -1) continue;
     const property = line.slice(0, colon).trim();
@@ -27,6 +62,10 @@ function extractBlock(source: string, selector: string): Map<string, string> {
     }
   }
   return declarations;
+}
+
+function extractBlock(source: string, selector: string): Map<string, string> {
+  return parseDeclarations(findBlockBody(source, selector));
 }
 
 function parseOklch(raw: string): OklchColor {
@@ -106,10 +145,38 @@ const CONTRAST_PAIRS: [string, string][] = [
   ["--sidebar-primary-foreground", "--sidebar-primary"],
 ];
 
+const EXPECTED_PROSE_VAR_TOKENS: Record<string, string> = {
+  "--tw-prose-body": "var(--foreground)",
+  "--tw-prose-headings": "var(--foreground)",
+  "--tw-prose-lead": "var(--muted-foreground)",
+  "--tw-prose-links": "var(--primary)",
+  "--tw-prose-bold": "var(--foreground)",
+  "--tw-prose-counters": "var(--muted-foreground)",
+  "--tw-prose-bullets": "var(--muted-foreground)",
+  "--tw-prose-quotes": "var(--foreground)",
+  "--tw-prose-captions": "var(--muted-foreground)",
+  "--tw-prose-kbd": "var(--foreground)",
+  "--tw-prose-code": "var(--foreground)",
+  "--tw-prose-invert-body": "var(--foreground)",
+  "--tw-prose-invert-headings": "var(--foreground)",
+  "--tw-prose-invert-lead": "var(--muted-foreground)",
+  "--tw-prose-invert-links": "var(--primary)",
+  "--tw-prose-invert-bold": "var(--foreground)",
+  "--tw-prose-invert-counters": "var(--muted-foreground)",
+  "--tw-prose-invert-bullets": "var(--muted-foreground)",
+  "--tw-prose-invert-quotes": "var(--foreground)",
+  "--tw-prose-invert-captions": "var(--muted-foreground)",
+  "--tw-prose-invert-kbd": "var(--foreground)",
+  "--tw-prose-invert-code": "var(--foreground)",
+};
+
+const PROSE_PRE_BG: OklchColor = { lightness: 0.269, chroma: 0, hue: 0 };
+
 describe("pink text theme tokens in app/app.css", () => {
   const lightTokens = extractBlock(css, ":root");
   const darkTokens = extractBlock(css, ".dark");
-  const proseTokens = extractBlock(css, ".prose");
+  const utilitiesLayer = findBlockBody(css, "@layer utilities");
+  const proseTokens = extractBlock(utilitiesLayer, ".prose, .prose-neutral");
 
   it("uses pink OKLCH hues with visible chroma for all light-mode text tokens", () => {
     for (const token of PINK_TEXT_TOKENS) {
@@ -165,18 +232,26 @@ describe("pink text theme tokens in app/app.css", () => {
     }
   });
 
-  it("wires .prose typography tokens to the pink foreground variables in light and dark modes", () => {
-    expect(proseTokens.get("--tw-prose-body")).toBe("var(--foreground)");
-    expect(proseTokens.get("--tw-prose-headings")).toBe("var(--foreground)");
-    expect(proseTokens.get("--tw-prose-lead")).toBe("var(--muted-foreground)");
-    expect(proseTokens.get("--tw-prose-links")).toBe("var(--primary)");
-    expect(proseTokens.get("--tw-prose-invert-body")).toBe("var(--foreground)");
-    expect(proseTokens.get("--tw-prose-invert-headings")).toBe(
-      "var(--foreground)"
-    );
-    expect(proseTokens.get("--tw-prose-invert-lead")).toBe(
-      "var(--muted-foreground)"
-    );
-    expect(proseTokens.get("--tw-prose-invert-links")).toBe("var(--primary)");
+  it("wires .prose and .prose-neutral tokens inside @layer utilities to pink text colors", () => {
+    for (const [token, expected] of Object.entries(EXPECTED_PROSE_VAR_TOKENS)) {
+      expect(proseTokens.get(token), `${token} mapping`).toBe(expected);
+    }
+
+    for (const token of ["--tw-prose-pre-code", "--tw-prose-invert-pre-code"]) {
+      const color = getToken(proseTokens, token);
+      expect(
+        color.chroma,
+        `${token} should have visible chroma`
+      ).toBeGreaterThan(0.08);
+      expect(color.hue, `${token} hue should be pink`).toBeGreaterThanOrEqual(
+        335
+      );
+      expect(color.hue, `${token} hue should be pink`).toBeLessThanOrEqual(360);
+      const ratio = contrastRatio(color, PROSE_PRE_BG);
+      expect(
+        ratio,
+        `${token} on dark pre background contrast (${ratio.toFixed(2)})`
+      ).toBeGreaterThanOrEqual(4.5);
+    }
   });
 });
