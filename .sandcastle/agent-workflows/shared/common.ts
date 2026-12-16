@@ -21,16 +21,21 @@ export const writeJson = (filename: string, value: unknown): void => {
   );
 };
 
-// The one agent every factory workflow runs. It authenticates with a Claude
-// subscription. To bill the API instead, pass ANTHROPIC_API_KEY here and in
-// the workflow's env in place of CLAUDE_CODE_OAUTH_TOKEN.
+// The one agent every factory workflow runs. It uses OpenCode with Google Vertex
+// AI authenticated via Application Default Credentials (GOOGLE_APPLICATION_CREDENTIALS).
+// Override the model with VERTEX_MODEL if needed.
 //
-// Sandcastle runs every agent with its permission checks skipped, so it can
-// use any tool. Claude Code also accepts `permissionMode: "auto"` here for
-// AI-mediated approvals instead (Claude only; other agents don't offer it).
-export const claudeAgent = () =>
-  sandcastle.claudeCode("claude-opus-5-5", {
-    env: {
-      CLAUDE_CODE_OAUTH_TOKEN: required("CLAUDE_CODE_OAUTH_TOKEN"),
-    },
-  });
+// Sandcastle runs every agent non-interactively with permission checks skipped.
+export const factoryAgent = () =>
+  sandcastle.opencode(
+    process.env.VERTEX_MODEL || "google-vertex/gemini-4-neon",
+    {
+      env: {
+        GOOGLE_CLOUD_PROJECT: required("GOOGLE_CLOUD_PROJECT"),
+        GOOGLE_CLOUD_LOCATION: required("GOOGLE_CLOUD_LOCATION"),
+        GOOGLE_APPLICATION_CREDENTIALS: required(
+          "GOOGLE_APPLICATION_CREDENTIALS"
+        ),
+      },
+    }
+  );

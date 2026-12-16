@@ -22,8 +22,8 @@ name: Agent — Implement A Ticket
 #   to it in prompt.md.
 #
 # WHAT IT NEEDS
-#   secrets.CLAUDE_CODE_OAUTH_TOKEN — the agent's auth token. To change the
-#     agent or how it is billed, see
+#   secrets.GCP_ADC_JSON — Google Cloud ADC or Service Account JSON for Vertex AI
+#     on project `agy-cindy`. To change the agent or model, see
 #     .sandcastle/agent-workflows/shared/common.ts.
 #   secrets.FACTORY_PAT — a fine-grained PAT on this repository with Issues,
 #     Pull requests, Contents, Workflows and Actions, all read/write. Every
@@ -129,8 +129,8 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      - name: Install Claude Code
-        run: npm install -g @anthropic-ai/claude-code
+      - name: Install OpenCode
+        run: npm install -g opencode-ai@latest
 
       - name: Migrate and seed the database
         # The agent gets a real database, because half of this repo's checks
@@ -182,9 +182,24 @@ jobs:
           ' /tmp/ticket.json > /tmp/ticket.md
           cat /tmp/ticket.md
 
+      - name: Authenticate to GCP
+        env:
+          GCP_ADC_JSON: ${{ secrets.GCP_ADC_JSON }}
+        run: |
+          set -euo pipefail
+          if [ -z "$GCP_ADC_JSON" ]; then
+            echo "::error::Missing secrets.GCP_ADC_JSON"
+            exit 1
+          fi
+          umask 077
+          printf '%s' "$GCP_ADC_JSON" > "$RUNNER_TEMP/gcp-adc.json"
+
       - name: Build the ticket
         env:
-          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          GOOGLE_CLOUD_PROJECT: agy-cindy
+          GOOGLE_CLOUD_LOCATION: global
+          GOOGLE_APPLICATION_CREDENTIALS: ${{ runner.temp }}/gcp-adc.json
+          VERTEX_MODEL: ${{ vars.VERTEX_MODEL }}
         run: npx tsx .sandcastle/agent-workflows/implement/implement.ts
 
       - name: Check the agent committed
